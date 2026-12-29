@@ -33,16 +33,27 @@
         "ext-json": "*",
         "psr/http-message": "^2.0 ",
         "psr/http-client": "^1.0.3",
-        "guzzlehttp/guzzle": "^7.8 || ^8.0.2"
+        "php-http/discovery": "^1.20",
+        "psr/http-client-implementation": "^1.0",
+        "psr/http-factory": "^1.0",
+        "psr/http-factory-implementation": "^1.0"
     },
     "require-dev": {
         "aws/aws-sdk-php": "^3.186",
         "phpstan/phpstan": "^1.11.10",
         "squizlabs/php_codesniffer": "3.10.1",
-        "phpunit/phpunit": "^10.5.20"
+        "phpunit/phpunit": "^10.5.20",
+        "guzzlehttp/guzzle": "^7.8 || ^8.0.2",
+        "nyholm/psr7": "^1.8"
     },
     "suggest": {
+        "guzzlehttp/guzzle": "To pass Guzzle request options as \"httpOptions\", or to use an AuthInterface",
         "aws/aws-sdk-php": "Move this package to require section to use AWS IAM authorization",
         "gmostafa/php-graphql-oqm": "To have object-to-query mapping support"
+    },
+    "config": {
+        "allow-plugins": {
+            "php-http/discovery": false
+        }
     }
 }
