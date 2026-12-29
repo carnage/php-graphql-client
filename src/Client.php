@@ -5,12 +5,17 @@ namespace GraphQL;
 use GraphQL\Auth\AuthInterface;
 use GraphQL\Exception\QueryError;
 use GraphQL\Exception\MethodNotSupportedException;
+use GraphQL\Exception\UnexpectedStatusCode;
 use GraphQL\QueryBuilder\QueryBuilderInterface;
 use GraphQL\Util\GuzzleAdapter;
 use GuzzleHttp\Exception\ClientException;
 use GuzzleHttp\Psr7\Request;
-use GuzzleHttp\Psr7\Utils;
+use Http\Discovery\Psr17FactoryDiscovery;
+use Http\Discovery\Psr18ClientDiscovery;
+use InvalidArgumentException;
 use Psr\Http\Client\ClientInterface;
+use Psr\Http\Message\RequestFactoryInterface;
+use Psr\Http\Message\StreamFactoryInterface;
 
 class Client
 {
@@ -21,6 +26,10 @@ class Client
 
     /** @var array<mixed> */
     protected array $options;
+
+    private RequestFactoryInterface $requestFactory;
+
+    private StreamFactoryInterface $streamFactory;
 
     /**
      * Client constructor.
@@ -34,7 +43,9 @@ class Client
         array $httpOptions = [],
         ?ClientInterface $httpClient = null,
         protected string $requestMethod = 'POST',
-        protected ?AuthInterface $auth = null
+        protected ?AuthInterface $auth = null,
+        ?RequestFactoryInterface $requestFactory = null,
+        ?StreamFactoryInterface $streamFactory = null,
     ) {
         $this->httpHeaders = array_merge(
             $authorizationHeaders,
@@ -48,8 +59,9 @@ class Client
             ARRAY_FILTER_USE_KEY,
         );
 
-        $this->httpClient = $httpClient ??
-            new GuzzleAdapter(new \GuzzleHttp\Client($httpOptions));
+        $this->httpClient = $httpClient ?? $this->createHttpClient($httpOptions);
+        $this->requestFactory = $requestFactory ?? Psr17FactoryDiscovery::findRequestFactory();
+        $this->streamFactory = $streamFactory ?? Psr17FactoryDiscovery::findStreamFactory();
 
         if ($requestMethod !== 'POST') {
             throw new MethodNotSupportedException($requestMethod);
@@ -81,7 +93,7 @@ class Client
         bool $resultsAsArray = false,
         array $variables = []
     ): Results {
-        $request = new Request($this->requestMethod, $this->endpointUrl);
+        $request = $this->requestFactory->createRequest($this->requestMethod, $this->endpointUrl);
 
         foreach ($this->httpHeaders as $header => $value) {
             $request = $request->withHeader($header, $value);
@@ -93,10 +105,14 @@ class Client
         }
         // Set query in the request body
         $bodyArray = ['query' => (string) $queryString, 'variables' => $variables];
-        $request = $request->withBody(Utils::streamFor(json_encode($bodyArray)));
+        $request = $request->withBody($this->streamFactory->createStream((string) json_encode($bodyArray)));
 
         if (isset($this->auth)) {
-            $request = $this->auth->run($request, $this->options);
+            // AuthInterface takes a Guzzle request
+            $request = $this->auth->run(
+                new Request($request->getMethod(), $request->getUri(), $request->getHeaders(), $request->getBody()),
+                $this->options,
+            );
         }
 
         // Send api request and get response
@@ -112,7 +128,32 @@ class Client
             }
         }
 
+        // A PSR-18 client returns an error response, where Guzzle throws by default
+        if (
+            !$this->httpClient instanceof GuzzleAdapter
+            && $response->getStatusCode() > 400
+            && !isset(json_decode((string) $response->getBody(), true)['errors'])
+        ) {
+            throw new UnexpectedStatusCode($response);
+        }
+
         // Parse response to extract results
         return new Results($response, $resultsAsArray);
+    }
+
+    /** @param array<string,mixed> $httpOptions */
+    private function createHttpClient(array $httpOptions): ClientInterface
+    {
+        if (class_exists(\GuzzleHttp\Client::class)) {
+            return new GuzzleAdapter(new \GuzzleHttp\Client($httpOptions));
+        }
+
+        if ($this->options !== []) {
+            throw new InvalidArgumentException(
+                'The "httpOptions" are Guzzle request options: install guzzlehttp/guzzle, or pass a configured client.'
+            );
+        }
+
+        return Psr18ClientDiscovery::find();
     }
 }

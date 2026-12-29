@@ -412,6 +412,9 @@ $client = new Client(
 ```
 
 
+These options need Guzzle. Without it, the client uses the PSR-18 client and the PSR-17 factories that
+[php-http/discovery](https://docs.php-http.org/en/latest/discovery.html) finds among the installed packages.
+
 It is possible to use your own preconfigured HTTP client that implements the [PSR-18 interface](https://www.php-fig.org/psr/psr-18/).
 
 Example:
